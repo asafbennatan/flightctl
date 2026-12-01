@@ -8838,23 +8838,36 @@ components:
         approved:
           type: boolean
           description: Indicates whether the request has been approved.
+        resourceVersion:
+          type: string
+          description: Expected EnrollmentRequest resource version. Required to explicitly approve a manually rejected request; for pending requests it prevents a decision that races another decision.
       required:
         - approved
     EnrollmentRequestApprovalStatus:
+      type: object
       description: EnrollmentRequestApprovalStatus represents information about the status of a device enrollment request approval.
-      allOf:
-      - $ref: "#/components/schemas/EnrollmentRequestApproval"
-      - type: object
-        description: EnrollmentRequestApprovalStatus contains information about the status of approval of a device enrollment request.
-        properties:
-          approvedBy:
+      properties:
+        labels:
+          type: object
+          additionalProperties:
             type: string
-            description: The name of the approver.
-          approvedAt:
-            type: string
-            format: date-time
-            description: The time at which the request was approved.
-        required:
+          description: Labels to set on the device. If replaceLabels is false (default), labels are merged with agent-provided labels from the enrollment request. If replaceLabels is true, labels are used as the complete final set ignoring agent-provided labels.
+        replaceLabels:
+          type: boolean
+          default: false
+          description: Controls whether labels are merged or replaced during approval. If false (default), labels are merged with agent-provided labels from the enrollment request. If true, labels are used as the complete final set and agent-provided labels are ignored.
+        approved:
+          type: boolean
+          description: Indicates whether the request has been approved.
+        approvedBy:
+          type: string
+          description: The name of the approver.
+        approvedAt:
+          type: string
+          format: date-time
+          description: The time at which the request was approved.
+      required:
+        - approved
         - approvedBy
         - approvedAt
     EnrollmentServiceAuth:
@@ -9011,9 +9024,30 @@ components:
             $ref: '#/components/schemas/Condition'
         approval:
           $ref: '#/components/schemas/EnrollmentRequestApprovalStatus'
+        rejection:
+          $ref: '#/components/schemas/EnrollmentRequestRejectionStatus'
       required:
         - conditions
       description: EnrollmentRequestStatus represents information about the status of a EnrollmentRequest.
+
+    EnrollmentRequestRejectionStatus:
+      type: object
+      description: EnrollmentRequestRejectionStatus is the retained server-owned snapshot of a committed manual rejection.
+      properties:
+        rejectedAt:
+          type: string
+          format: date-time
+          description: The time at which the request was rejected.
+        rejectedBy:
+          type: string
+          description: The name of the rejecter.
+        reason:
+          type: string
+          description: The service-generated rejection reason.
+      required:
+        - rejectedAt
+        - rejectedBy
+        - reason
 
     PreEnrollmentActionResult:
       type: object
