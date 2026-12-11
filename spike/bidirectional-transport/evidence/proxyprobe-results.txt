@@ -1,9 +1,9 @@
-HTTPS_PROXY=http://127.0.0.1:33679; service addressed as flightctl.test (not resolvable without the proxy)
+HTTPS_PROXY=http://127.0.0.1:35221; service addressed as flightctl.test (not resolvable without the proxy)
 go: go1.27.4-X:nodwarf5
 
 === Agent HTTP client, server offers h2 + http/1.1 (as the agent listener does) ===
 first request: HTTP/2.0 200
-bytes for TLS 1.3 mutual handshake + first small request: 4573
+bytes for TLS 1.3 mutual handshake + first small request: 4552
 status update 1 during long poll: HTTP/2.0 200 err=<nil>
 status update 2 during long poll: HTTP/2.0 200 err=<nil>
 status update 3 during long poll: HTTP/2.0 200 err=<nil>
@@ -16,7 +16,7 @@ bytes for one status PUT with a ~1 KiB JSON body on a warm connection: 1217 (bod
 
 === Agent HTTP client, server path offers http/1.1 only (for example an h2-unaware middlebox) ===
 first request: HTTP/1.1 200
-bytes for TLS 1.3 mutual handshake + first small request: 4417
+bytes for TLS 1.3 mutual handshake + first small request: 4419
 status update 1 during long poll: HTTP/1.1 200 err=<nil>
 status update 2 during long poll: HTTP/1.1 200 err=<nil>
 status update 3 during long poll: HTTP/1.1 200 err=<nil>
@@ -27,11 +27,11 @@ protocols seen by server: rendered=[HTTP/1.1 HTTP/1.1] status=[HTTP/1.1 HTTP/1.1
 bytes for one idle long-poll cycle on a warm connection (request + 204): 302
 bytes for one status PUT with a ~1 KiB JSON body on a warm connection: 1411 (body 1034)
 
-=== Agent Link dialer settings (from the open PR) ===
-agent link dialer (Proxy: nil): err=dial tcp: lookup flightctl.test: no such host
+=== WebSocket dial with the agent mTLS config: no proxy support vs HTTPS_PROXY ===
+WebSocket dialer without proxy support (Proxy: nil): err=dial tcp: lookup flightctl.test: no such host
 CONNECT tunnels opened by that dial: 0
-same dialer with Proxy: http.ProxyFromEnvironment: connected, subprotocol="flightctl.agentlink.v1", CONNECT tunnels=1
-bytes for TLS 1.3 mutual handshake + WebSocket upgrade: 4516
+same dialer with Proxy: http.ProxyFromEnvironment: connected, subprotocol="flightctl.probe.v1", CONNECT tunnels=1
+bytes for TLS 1.3 mutual handshake + WebSocket upgrade: 4499
 bytes for one WebSocket Ping/Pong (8-byte payload): 68
 bytes for one 200-byte text message echoed back: 456
 

@@ -3,8 +3,9 @@
 // (HTTPS_PROXY), and measures the bytes each exchange puts on the wire.
 //
 // It uses the agent's own client constructors (internal/client) for the HTTP
-// and gRPC paths, and reproduces the Agent Link dialer settings from the open
-// agent link PR (Proxy: nil, NextProtos: ["http/1.1"]) for the WebSocket path.
+// and gRPC paths. For WebSocket it dials with the agent's mTLS config over
+// HTTP/1.1 (gorilla/websocket, already a flightctl dependency), once with no
+// proxy support (Proxy: nil) and once honoring HTTPS_PROXY.
 //
 // The service is addressed as "flightctl.test" (RFC 2606 reserved name). It
 // never resolves through DNS, so the only way to reach it is through the proxy,
@@ -269,7 +270,7 @@ func startServer(p *pki, allowH2 bool) (*server, error) {
 	grpcv1.RegisterRouterServiceServer(gs, &routerSrv{})
 
 	upgrader := websocket.Upgrader{
-		Subprotocols: []string{"flightctl.agentlink.v1"},
+		Subprotocols: []string{"flightctl.probe.v1"},
 		CheckOrigin:  func(*http.Request) bool { return true },
 	}
 
@@ -286,7 +287,7 @@ func startServer(p *pki, allowH2 bool) (*server, error) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	})
-	mux.HandleFunc("/ws/v1/agent/link", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/ws/probe", func(w http.ResponseWriter, r *http.Request) {
 		s.record("ws", r.Proto)
 		c, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
@@ -481,10 +482,10 @@ func grpcScenario(p *pki, px *forwardProxy, idle time.Duration, out *strings.Bui
 	return nil
 }
 
-// wsScenario reproduces the agent link dialer from the open agent link PR
-// (internal/agent/device/link/dialer.go on edm-6377-registry-wiring):
-// Proxy nil and NextProtos ["http/1.1"]. It then repeats the dial with
-// gorilla's default proxy behavior for comparison.
+// wsScenario dials a WebSocket with the agent's mTLS config, restricted to
+// http/1.1 ALPN as the upgrade requires. It dials once with Proxy nil (no
+// proxy support) and once with http.ProxyFromEnvironment, which is what
+// gorilla's DefaultDialer uses.
 func wsScenario(p *pki, px *forwardProxy, out *strings.Builder) error {
 	srv, err := startServer(p, true)
 	if err != nil {
@@ -496,22 +497,22 @@ func wsScenario(p *pki, px *forwardProxy, out *strings.Builder) error {
 	if err != nil {
 		return err
 	}
-	linkTLS := baseTLS.Clone()
-	linkTLS.NextProtos = []string{"http/1.1"}
-	linkTLS.ServerName = fakeHost
-	wsURL := fmt.Sprintf("wss://%s:%d/ws/v1/agent/link", fakeHost, srv.port)
+	wsTLS := baseTLS.Clone()
+	wsTLS.NextProtos = []string{"http/1.1"}
+	wsTLS.ServerName = fakeHost
+	wsURL := fmt.Sprintf("wss://%s:%d/ws/probe", fakeHost, srv.port)
 
-	linkDialer := &websocket.Dialer{
+	noProxyDialer := &websocket.Dialer{
 		Proxy:            nil,
-		TLSClientConfig:  linkTLS,
+		TLSClientConfig:  wsTLS,
 		HandshakeTimeout: 10 * time.Second,
-		Subprotocols:     []string{"flightctl.agentlink.v1"},
+		Subprotocols:     []string{"flightctl.probe.v1"},
 	}
-	_, _, err = linkDialer.Dial(wsURL, nil)
-	fmt.Fprintf(out, "agent link dialer (Proxy: nil): err=%v\n", err)
+	_, _, err = noProxyDialer.Dial(wsURL, nil)
+	fmt.Fprintf(out, "WebSocket dialer without proxy support (Proxy: nil): err=%v\n", err)
 	fmt.Fprintf(out, "CONNECT tunnels opened by that dial: %d\n", len(px.forPort(srv.port)))
 
-	envDialer := *linkDialer
+	envDialer := *noProxyDialer
 	envDialer.Proxy = http.ProxyFromEnvironment
 	conn, _, err := envDialer.Dial(wsURL, nil)
 	if err != nil {
@@ -604,7 +605,7 @@ func main() {
 	if err := httpScenario(p, px, false); err != nil {
 		fmt.Println("error:", err)
 	}
-	section("Agent Link dialer settings (from the open PR)")
+	section("WebSocket dial with the agent mTLS config: no proxy support vs HTTPS_PROXY")
 	if err := wsScenario(p, px, &wsOut); err != nil {
 		fmt.Fprintf(&wsOut, "error: %v\n", err)
 	}
