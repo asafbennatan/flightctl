@@ -7,7 +7,7 @@ name: "Publish test images"
 on:
   push:
     branches:
-      - main
+      - ghcr-test
     paths:
       - test/harness/containers/images.lock
       - test/scripts/test_images.sh
@@ -20,10 +20,13 @@ concurrency:
   group: publish-test-images
   cancel-in-progress: false
 
+env:
+  TEST_IMAGE_MIRROR: ghcr.io/asafbennatan/ci-images
+
 jobs:
   publish:
     # workflow_dispatch can start this workflow on any branch.
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/ghcr-test'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
