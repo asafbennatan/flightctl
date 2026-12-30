@@ -27,6 +27,16 @@ wait_seconds="${TEST_IMAGE_WAIT_SECONDS:-5}"
 digest_of() { awk -v image="$1" '$1 == image { print $2 }' "${lock}"; }
 locked_images() { awk 'NF == 2 && $1 !~ /^#/ { print $1 }' "${lock}"; }
 
+# repository_of returns an image reference without its tag or digest.
+repository_of() {
+    local image="$1"
+    if [[ "${image}" == *@* ]]; then
+        printf '%s\n' "${image%@*}"
+    else
+        printf '%s\n' "${image%:*}"
+    fi
+}
+
 # Whether the image exists locally with its locked content. Without an entry in
 # the lock file, any content will do.
 is_current() {
@@ -36,25 +46,26 @@ is_current() {
 }
 
 pull_local() {
-    "${cli}" pull -q "$1" >/dev/null && "${cli}" tag "$1" "$2"
+    "${cli}" pull -q "$1" >/dev/null || return 1
+    # A digest reference is already the name the tests use.
+    [[ "$2" == *@* ]] || "${cli}" tag "$1" "$2"
 }
 
 pull_node() {
-    "${cli}" exec "${node}" crictl pull "$1" >/dev/null &&
-        "${cli}" exec "${node}" ctr -n k8s.io images tag --force "$1" "$2" >/dev/null
+    "${cli}" exec "${node}" crictl pull "$1" >/dev/null || return 1
+    # containerd serves a pulled manifest by its digest without a tag.
+    [[ "$2" == *@* ]] || "${cli}" exec "${node}" ctr -n k8s.io images tag --force "$1" "$2" >/dev/null
 }
 
 # get <function> <image>: call the function with each source until one works.
 get() {
     local fetch="$1" image="$2" digest attempt source
     digest="$(digest_of "${image}")"
-    local sources=("${mirror}@${digest}" "${image%:*}@${digest}")
+    local sources=("${mirror}@${digest}" "$(repository_of "${image}")@${digest}")
     if [[ -z "${digest}" ]]; then
         echo "::warning::${image} is not in images.lock, so it has no copy in the mirror" >&2
         sources=("${image}")
     fi
-    # TEMPORARY, revert before merging: do not use the original registries.
-    [[ -z "${TEST_IMAGE_MIRROR_ONLY:-}" ]] || sources=("${mirror}@${digest:?${image} is not in images.lock}")
     for ((attempt = 1; attempt <= attempts; attempt++)); do
         for source in "${sources[@]}"; do
             if "${fetch}" "${source}" "${image}"; then
@@ -77,10 +88,10 @@ publish_one() {
     fi
     # Tests use the digest. The tag keeps the image from being cleaned up, and
     # shows what it is.
-    tag="$(tr '/:' '--' <<<"${image}")-${digest:7:12}"
+    tag="$(tr '/:@' '---' <<<"${image}")-${digest:7:12}"
     echo "Copying ${image} to ${mirror}:${tag}"
     skopeo copy --quiet --all --preserve-digests --retry-times 5 \
-        "docker://${image%:*}@${digest}" "docker://${mirror}:${tag}"
+        "docker://$(repository_of "${image}")@${digest}" "docker://${mirror}:${tag}"
 }
 
 action="${1:?action is required}"
@@ -99,6 +110,26 @@ pull-node)
     shift 2
     for image in "$@"; do
         get pull_node "${image}"
+    done
+    ;;
+preload-e2e)
+    # Images that auxiliary services start while the tests run. They are
+    # pulled into the container store during setup, so a sealed test phase
+    # does not need an external registry.
+    cli=podman
+    for image in \
+        cr.jaegertracing.io/jaegertracing/jaeger:2.16.0 \
+        docker.io/busybox:latest \
+        docker.io/library/postgres:16 \
+        docker.io/library/postgres:17-alpine \
+        docker.io/prom/prometheus:latest \
+        ghcr.io/guacsec/trustd:0.4.11 \
+        ghcr.io/kubeflow/hub/server:v0.3.10 \
+        quay.io/flightctl/e2eregistry:2 \
+        quay.io/flightctl-tests/nginx:1.28-alpine-slim \
+        quay.io/keycloak/keycloak:26.5.5 \
+        registry.access.redhat.com/ubi9/python-312:latest; do
+        is_current "${image}" || get pull_local "${image}"
     done
     ;;
 publish)
