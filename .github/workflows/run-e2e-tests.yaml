@@ -119,6 +119,42 @@ jobs:
           sudo install -m 0755 "${tmp}/gh_${GH_CLI_VERSION}_linux_${arch}/bin/gh" /usr/local/bin/gh
           gh --version
 
+      # TEMPORARY, revert before merging: run with a filled mirror and without
+      # the original registries, as if main had published the images already.
+      - name: Fill a local mirror
+        env:
+          MIRROR_HOST: ${{ steps.base-domain.outputs.ip }}:5057
+        run: |
+          set -euo pipefail
+          registry=quay.io/flightctl/e2eregistry:2
+          test/scripts/test_images.sh pull docker "${registry}"
+          docker run --detach --name local-mirror --network host --env REGISTRY_HTTP_ADDR=:5057 "${registry}"
+          curl --silent --show-error --fail --retry 10 --retry-delay 1 --retry-all-errors "http://${MIRROR_HOST}/v2/"
+
+          # Allow HTTP in Podman, skopeo, Docker and the containerd of the kind node.
+          printf '[[registry]]\nlocation = "%s"\ninsecure = true\n' "${MIRROR_HOST}" |
+            sudo tee /etc/containers/registries.conf.d/local-mirror.conf
+          config="$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')"
+          jq --arg host "${MIRROR_HOST}" '."insecure-registries" += [$host]' <<<"${config}" | sudo tee /etc/docker/daemon.json
+          sudo systemctl reload docker
+          mkdir -p "/tmp/certs.d/${MIRROR_HOST}"
+          printf 'server = "http://%s"\n[host."http://%s"]\n  capabilities = ["pull", "resolve"]\n' "${MIRROR_HOST}" "${MIRROR_HOST}" \
+            >"/tmp/certs.d/${MIRROR_HOST}/hosts.toml"
+          printf '  extraMounts:\n  - hostPath: /tmp/certs.d\n    containerPath: /etc/containerd/certs.d\n' >>test/scripts/kind_cluster.yaml
+
+          # Leave out what only lint and the integration tests use.
+          filtered="$(mktemp -d)"
+          mkdir -p "${filtered}/test/scripts" "${filtered}/test/harness/containers"
+          cp test/scripts/test_images.sh "${filtered}/test/scripts/"
+          grep -vE 'node:v1\.3[24]|library/postgres|markdown|spectral' test/harness/containers/images.lock \
+            >"${filtered}/test/harness/containers/images.lock"
+          export TEST_IMAGE_MIRROR="${MIRROR_HOST}/ci-images"
+          time "${filtered}/test/scripts/test_images.sh" publish
+          {
+            echo "TEST_IMAGE_MIRROR=${TEST_IMAGE_MIRROR}"
+            echo "TEST_IMAGE_MIRROR_ONLY=true"
+          } >>"${GITHUB_ENV}"
+
       # ========== PREPARE THE BACKEND CLUSTER IN PARALLEL WITH SETUP ==========
       # Its artifacts exist before a shard starts, and it needs none of the
       # setup below. The deploy step waits for it.

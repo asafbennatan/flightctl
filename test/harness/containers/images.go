@@ -46,8 +46,14 @@ func ImageSources(image string) []string {
 	if mirror == "" {
 		mirror = defaultImageMirror
 	}
+	if mirrorOnly() {
+		return []string{mirror + "@" + digest}
+	}
 	return []string{mirror + "@" + digest, imageRepository(image) + "@" + digest}
 }
+
+// TEMPORARY, revert before merging: do not use the original registries.
+func mirrorOnly() bool { return os.Getenv("TEST_IMAGE_MIRROR_ONLY") != "" }
 
 func lockedDigest(lock, image string) string {
 	for line := range strings.Lines(lock) {
@@ -74,6 +80,9 @@ func FromImageSources(ctx context.Context, image string, fetch func(ctx context.
 }
 
 func fromSources(ctx context.Context, image string, sources []string, wait time.Duration, fetch func(ctx context.Context, source string) error) error {
+	if len(sources) == 0 && mirrorOnly() {
+		return fmt.Errorf("%s is not in images.lock", image)
+	}
 	if len(sources) == 0 {
 		logrus.Warnf("%s is not in images.lock, so it has no copy in the mirror", image)
 		sources = []string{image}
@@ -111,6 +120,9 @@ func fetchOnce(ctx context.Context, source string, fetch func(ctx context.Contex
 // can use another image store, for example in tests that change their storage configuration.
 func ensureImage(ctx context.Context, image string) error {
 	digest := lockedDigest(imageLock, image)
+	if digest == "" && mirrorOnly() && image != "" && !strings.HasPrefix(image, "localhost/") {
+		return fmt.Errorf("%s is not in images.lock", image)
+	}
 	if digest == "" {
 		return nil
 	}
