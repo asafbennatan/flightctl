@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - 'release-*'
+      - ghcr-test
   pull_request:
   merge_group:
 
@@ -18,6 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  TEST_IMAGE_MIRROR: ghcr.io/asafbennatan/ci-images
+  TEST_IMAGE_MIRROR_ONLY: "true"
   # Enable BuildKit for cache mounts
   DOCKER_BUILDKIT: 1
   BUILDKIT_PROGRESS: plain

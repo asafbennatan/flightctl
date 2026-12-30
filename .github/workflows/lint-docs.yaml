@@ -6,12 +6,17 @@ on:
     branches:
       - main
       - 'release-*'
+      - ghcr-test
   pull_request:
   merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+env:
+  TEST_IMAGE_MIRROR: ghcr.io/asafbennatan/ci-images
+  TEST_IMAGE_MIRROR_ONLY: "true"
 
 jobs:
   lint-docs:
@@ -32,13 +37,10 @@ jobs:
             docs/**
 
       - name: Running Markdown Linter
-        if: ${{ steps.changed-files.outputs.any_changed == 'true' }}
         run: make lint-docs
 
       - name: Running Spellchecker
-        if: ${{ steps.changed-files.outputs.any_changed == 'true' }}
         run: make spellcheck-docs
 
       - name: Verifying diagrams have source embedded
-        if: ${{ steps.changed-files.outputs.any_changed == 'true' }}
         run: make lint-diagrams

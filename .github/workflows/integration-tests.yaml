@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - 'release-*'
+      - ghcr-test
   pull_request:
   merge_group:
 
@@ -16,6 +17,10 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+env:
+  TEST_IMAGE_MIRROR: ghcr.io/asafbennatan/ci-images
+  TEST_IMAGE_MIRROR_ONLY: "true"
 
 jobs:
   integration-tests:
