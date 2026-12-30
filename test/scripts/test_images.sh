@@ -53,8 +53,6 @@ get() {
         echo "::warning::${image} is not in images.lock, so it has no copy in the mirror" >&2
         sources=("${image}")
     fi
-    # TEMPORARY, revert before merging: do not use the original registries.
-    [[ -z "${TEST_IMAGE_MIRROR_ONLY:-}" ]] || sources=("${mirror}@${digest:?${image} is not in images.lock}")
     for ((attempt = 1; attempt <= attempts; attempt++)); do
         for source in "${sources[@]}"; do
             if "${fetch}" "${source}" "${image}"; then
